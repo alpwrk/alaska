@@ -70,4 +70,50 @@ impl Track {
             Track::Remote(s) => s.duration(),
         }
     }
+
+    /// File type of the track's audio file, e.g. "FLAC" or "OPUS", if known.
+    pub fn file_type(&self) -> Option<String> {
+        let ext = match self {
+            Track::Local(p) => p.extension()?.to_str()?,
+            Track::Remote(s) => s.suffix.as_deref()?,
+        };
+        let ext = ext.trim();
+        (!ext.is_empty()).then(|| ext.to_ascii_uppercase())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song(suffix: Option<&str>) -> Song {
+        Song {
+            id: "1".into(),
+            title: "T".into(),
+            artist: None,
+            album: None,
+            track: None,
+            duration: None,
+            suffix: suffix.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn file_type_from_extension() {
+        assert_eq!(
+            Track::Local("a/b.Flac".into()).file_type(),
+            Some("FLAC".to_string())
+        );
+        assert_eq!(Track::Local("a/b".into()).file_type(), None);
+        assert_eq!(Track::Local("a/b.".into()).file_type(), None);
+    }
+
+    #[test]
+    fn file_type_from_remote_suffix() {
+        assert_eq!(
+            Track::Remote(song(Some("flac"))).file_type(),
+            Some("FLAC".to_string())
+        );
+        assert_eq!(Track::Remote(song(None)).file_type(), None);
+    }
 }

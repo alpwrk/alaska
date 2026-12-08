@@ -294,6 +294,10 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         Span::raw("  repeat ").fg(Color::DarkGray),
         Span::raw(app.queue().repeat.label()),
     ];
+    if let Some(kind) = current.and_then(Track::file_type) {
+        info.push(Span::raw("  type ").fg(Color::DarkGray));
+        info.push(Span::raw(kind).fg(Color::Cyan));
+    }
     if let Some(msg) = &app.message {
         info.push(Span::raw(format!("  {msg}")).fg(Color::Red));
     }
