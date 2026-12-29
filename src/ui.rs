@@ -83,7 +83,10 @@ fn draw_browser(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut block = pane_block(
         Line::from(format!(
             " {} ",
-            short_path(&app.browser.dir, area.width.saturating_sub(4) as usize)
+            app.browser.library_title().unwrap_or_else(|| short_path(
+                &app.browser.dir,
+                area.width.saturating_sub(4) as usize
+            ))
         ))
         .bold(),
         focused,
@@ -224,6 +227,12 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(Color::DarkGray));
+    let block = match app.browser.spinner() {
+        Some(frame) => {
+            block.title(Line::from(format!(" {frame} Scanning music… ")).fg(Color::Yellow))
+        }
+        None => block,
+    };
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let [title_area, gauge_area, info_area] =

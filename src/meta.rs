@@ -68,14 +68,14 @@ pub fn label(path: &Path, meta: Option<&TrackMeta>) -> String {
     s
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
     mtime_ms: u64,
     meta: TrackMeta,
 }
 
 /// Tag cache keyed by path; entries are invalidated by file modification time.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct TagCache {
     entries: HashMap<PathBuf, CacheEntry>,
     dirty: bool,

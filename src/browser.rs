@@ -1,5 +1,22 @@
+use crate::meta::TagCache;
 use std::cmp::Ordering;
 use std::fs;
+use std::sync::Arc;
+use std::time::Instant;
+
+struct Scan {
+    started: Instant,
+    _lifetime: Arc<()>,
+    worker: std::thread::JoinHandle<std::io::Result<(Vec<Entry>, TagCache)>>,
+}
+
+struct Level {
+    entries: Vec<Entry>,
+    cursor: usize,
+    filter: String,
+    title: String,
+}
+
 use std::path::{Path, PathBuf};
 
 /// File extensions the player can decode.
@@ -24,6 +41,8 @@ pub struct Entry {
 /// A directory listing with a cursor and an optional filter.
 pub struct Browser {
     pub dir: PathBuf,
+    scan: Option<Scan>,
+    parents: Vec<Level>,
     entries: Vec<Entry>,
     /// Indices into `entries` that match the current filter.
     visible: Vec<usize>,
@@ -36,6 +55,8 @@ impl Browser {
     pub fn new(dir: PathBuf) -> Self {
         let mut browser = Browser {
             dir,
+            scan: None,
+            parents: Vec::new(),
             entries: Vec::new(),
             visible: Vec::new(),
             cursor: 0,
@@ -48,6 +69,8 @@ impl Browser {
 
     /// Re-read the current directory. Shows directories and audio files only.
     pub fn reload(&mut self) {
+        self.scan = None;
+        self.parents.clear();
         self.entries.clear();
         // `visible` indexes into the old entries, so it must not survive a reload.
         self.visible.clear();
@@ -84,6 +107,84 @@ impl Browser {
         self.apply_filter();
     }
 
+    pub fn toggle_library(&mut self, cache: &TagCache) {
+        if self.scan.take().is_some() {
+            return;
+        }
+        if !self.parents.is_empty() {
+            while !self.parents.is_empty() {
+                self.parent();
+            }
+            return;
+        }
+        self.error = None;
+        let root = self.dir.clone();
+        let mut cache = cache.clone();
+        let lifetime = Arc::new(());
+        let token = Arc::downgrade(&lifetime);
+        self.scan = Some(Scan {
+            started: Instant::now(),
+            _lifetime: lifetime,
+            worker: std::thread::spawn(move || {
+                let rows = crate::library::scan(&root, &mut cache, || token.upgrade().is_none())?;
+                Ok((rows, cache))
+            }),
+        });
+    }
+
+    pub fn spinner(&self) -> Option<char> {
+        let elapsed = self.scan.as_ref()?.started.elapsed().as_millis();
+        Some(['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][(elapsed / 100 % 10) as usize])
+    }
+
+    pub fn poll_scan(&mut self, cache: &mut TagCache) {
+        let Some(scan) = &self.scan else { return };
+        if scan.started.elapsed().as_millis() < 300 || !scan.worker.is_finished() {
+            return;
+        }
+        match self.scan.take().unwrap().worker.join() {
+            Ok(Ok((rows, updated))) => {
+                *cache = updated;
+                if rows.is_empty() {
+                    self.error = Some("No audio files found".into());
+                } else {
+                    self.push_level("Artists".into(), rows);
+                }
+            }
+            Ok(Err(err)) => self.error = Some(err.to_string()),
+            Err(_) => self.error = Some("Library scan failed".into()),
+        }
+    }
+
+    pub fn library_title(&self) -> Option<String> {
+        (!self.parents.is_empty()).then(|| {
+            self.parents
+                .iter()
+                .map(|p| p.title.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+    }
+
+    pub fn open_dir(&mut self, entry: Entry) {
+        if let Some(children) = entry.children {
+            self.push_level(entry.name, children.as_ref().clone());
+        } else {
+            self.cd(entry.path);
+        }
+    }
+
+    fn push_level(&mut self, title: String, entries: Vec<Entry>) {
+        self.parents.push(Level {
+            entries: std::mem::replace(&mut self.entries, entries),
+            cursor: self.cursor,
+            filter: std::mem::take(&mut self.filter),
+            title,
+        });
+        self.visible.clear();
+        self.apply_filter();
+    }
+
     pub fn cd(&mut self, dir: PathBuf) {
         self.dir = dir;
         self.reload();
@@ -91,6 +192,14 @@ impl Browser {
 
     /// Go to the parent directory and put the cursor on the directory we came from.
     pub fn parent(&mut self) {
+        self.scan = None;
+        if let Some(level) = self.parents.pop() {
+            self.entries = level.entries;
+            self.visible.clear();
+            self.set_filter(level.filter);
+            self.cursor = level.cursor;
+            return;
+        }
         let Some(parent) = self.dir.parent().map(Path::to_path_buf) else {
             return;
         };
@@ -145,7 +254,7 @@ impl Browser {
     }
 
     fn apply_filter(&mut self) {
-        let selected = self.selected().map(|e| e.path.clone());
+        let selected = self.visible.get(self.cursor).copied();
         self.visible = self
             .entries
             .iter()
@@ -154,8 +263,8 @@ impl Browser {
             .map(|(i, _)| i)
             .collect();
         self.cursor = 0;
-        if let Some(path) = selected {
-            self.select_path(&path);
+        if let Some(index) = selected {
+            self.cursor = self.visible.iter().position(|i| *i == index).unwrap_or(0);
         }
     }
 }
@@ -250,6 +359,46 @@ mod tests {
         b.parent();
         assert_eq!(b.selected().unwrap().path, sub);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn library_scan_preserves_folder_and_queues_sorted_files() {
+        let root = std::env::temp_dir().join(format!("alaska-library-{}", std::process::id()));
+        let sub = root.join("music");
+        fs::create_dir_all(&sub).unwrap();
+        for path in [
+            sub.join("Zulu.wav"),
+            root.join("alpha.wav"),
+            root.join(".hidden.wav"),
+        ] {
+            fs::write(path, b"").unwrap();
+        }
+        let mut browser = Browser::new(root.clone());
+        browser.set_filter("mus".into());
+        let mut cache = TagCache::default();
+        browser.toggle_library(&cache);
+        assert!(browser.spinner().is_some());
+        let start = Instant::now();
+        while browser.spinner().is_some() {
+            assert!(start.elapsed().as_secs() < 5);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            browser.poll_scan(&mut cache);
+        }
+        for name in ["Unknown Artist", "Singles"] {
+            let entry = browser.selected().unwrap().clone();
+            assert_eq!(entry.name, name);
+            browser.open_dir(entry);
+        }
+        assert_eq!(
+            browser.audio_files(),
+            [root.join("alpha.wav"), sub.join("Zulu.wav")]
+        );
+        browser.parent();
+        assert_eq!(browser.selected().unwrap().name, "Singles");
+        browser.toggle_library(&cache);
+        assert_eq!(browser.filter, "mus");
+        assert_eq!(browser.selected().unwrap().path, sub);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

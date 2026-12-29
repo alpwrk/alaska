@@ -208,6 +208,7 @@ impl App {
 
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         while !self.quit {
+            self.browser.poll_scan(&mut self.cache);
             self.refresh_meta();
             terminal.draw(|frame| ui::draw(frame, self))?;
             if event::poll(TICK)? {
@@ -437,6 +438,12 @@ impl App {
                     }
                 }
             }
+            ToggleLibrary => {
+                if self.mode == Mode::Local {
+                    self.focus = Focus::Browser;
+                    self.browser.toggle_library(&self.cache);
+                }
+            }
             Home => {
                 self.focus = Focus::Browser;
                 match (self.mode, &mut self.remote) {
@@ -603,7 +610,7 @@ impl App {
                     return;
                 };
                 if entry.is_dir {
-                    self.browser.cd(entry.path);
+                    self.browser.open_dir(entry);
                 } else if is_audio(&entry.path) {
                     // The whole folder becomes the queue, starting at the selected track.
                     let tracks = self.browser.audio_files();

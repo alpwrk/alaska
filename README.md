@@ -10,6 +10,9 @@ Early-stage software (0.1.x): expect rough edges and breaking changes.
 ## Features
 
 - Browse the file system; playing a track queues its whole folder
+- Press `f` to scan the current folder and its subfolders. Browse alphabetically
+  by artist, album and song. Tracks without an album appear under Singles.
+  Press `f` again to cancel the scan or return to the folder.
 - MP3, FLAC, Ogg Vorbis, Opus, M4A/AAC and WAV
 - Tags (track number, title, artist, album, duration) with file-name fallback
 - Editable queue, shuffle, repeat (off / all / one), seeking, volume
@@ -58,6 +61,7 @@ cargo build --release
 | `l`/`Enter`/`→`         | Open directory, play track (queue: jump to track)   |
 | `h`/`Backspace`/`←`     | Parent directory                                    |
 | `~`                     | Home directory (OSS: artist list)                   |
+| `f`                     | Toggle artist → album or Singles → song (local)     |
 | `Tab`                   | Switch focus between browser and queue              |
 | `Space`                 | Play / pause                                        |
 | `n` / `p`               | Next / previous track                               |
