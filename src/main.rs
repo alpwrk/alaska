@@ -2,6 +2,7 @@ mod action;
 mod app;
 mod browser;
 mod config;
+mod library;
 mod login;
 mod meta;
 mod mpris;

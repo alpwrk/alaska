@@ -18,6 +18,7 @@ pub struct Entry {
     pub path: PathBuf,
     pub name: String,
     pub is_dir: bool,
+    pub children: Option<std::sync::Arc<Vec<Entry>>>,
 }
 
 /// A directory listing with a cursor and an optional filter.
@@ -63,7 +64,12 @@ impl Browser {
                     // `metadata` follows symlinks, so linked dirs behave like dirs.
                     let is_dir = fs::metadata(&path).is_ok_and(|m| m.is_dir());
                     if is_dir || is_audio(&path) {
-                        self.entries.push(Entry { path, name, is_dir });
+                        self.entries.push(Entry {
+                            path,
+                            name,
+                            is_dir,
+                            children: None,
+                        });
                     }
                 }
             }
