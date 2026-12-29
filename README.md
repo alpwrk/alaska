@@ -38,6 +38,10 @@ required.
 
 ## Install
 
+[GitHub Releases](https://github.com/alpwrk/alaska/releases) provide a Linux x86_64
+archive and SHA-256 checksum after CI passes on each push to GitHub main.
+Tags use `v<package-version>+build.<workflow-run-number>`.
+
 ```sh
 cargo install --git https://github.com/alpwrk/alaska
 ```
