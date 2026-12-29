@@ -12,6 +12,7 @@ Early-stage software (0.1.x): expect rough edges and breaking changes.
 - Browse the file system; playing a track queues its whole folder
 - Press `f` to scan the current folder and its subfolders. Browse alphabetically
   by artist, album and song. Tracks without an album appear under Singles.
+  Shared tracks appear under each credited track and album artist.
   Press `f` again to cancel the scan or return to the folder.
 - MP3, FLAC, Ogg Vorbis, Opus, M4A/AAC and WAV
 - Tags (track number, title, artist, album, duration) with file-name fallback

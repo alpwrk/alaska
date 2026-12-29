@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub struct TrackMeta {
     pub title: Option<String>,
     pub artist: Option<String>,
+    // Required so older cache entries with only the first credit are rebuilt.
+    pub artists: Vec<String>,
     pub album: Option<String>,
     pub track: Option<u32>,
     pub duration_ms: Option<u64>,
@@ -32,6 +34,7 @@ impl TrackMeta {
             };
             meta.title = clean(tag.title());
             meta.artist = clean(tag.artist());
+            meta.artists = artist_names(tag);
             meta.album = clean(tag.album());
             meta.track = tag.track();
         }
@@ -41,6 +44,39 @@ impl TrackMeta {
     pub fn duration(&self) -> Option<Duration> {
         self.duration_ms.map(Duration::from_millis)
     }
+}
+
+fn artist_names(tag: &lofty::tag::Tag) -> Vec<String> {
+    let mut names = Vec::new();
+    for (plural, singular) in [
+        (ItemKey::TrackArtists, ItemKey::TrackArtist),
+        (ItemKey::AlbumArtists, ItemKey::AlbumArtist),
+    ] {
+        let values: Vec<_> = tag
+            .get_strings(plural)
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+        if !values.is_empty() {
+            // Explicit artist lists preserve punctuation in individual band names.
+            names.extend(values.into_iter().map(str::trim).map(str::to_owned));
+            continue;
+        }
+        let values: Vec<_> = tag.get_strings(singular).collect();
+        if let [credit] = values.as_slice() {
+            let mut credit = credit.replace(['\0', ','], ";");
+            for sep in [" & ", " / ", " feat. ", " ft. ", " featuring ", " x "] {
+                while let Some(i) = credit.to_ascii_lowercase().find(sep) {
+                    credit.replace_range(i..i + sep.len(), ";");
+                }
+            }
+            names.extend(credit.split(';').map(str::trim).map(str::to_owned));
+        } else {
+            names.extend(values.into_iter().map(str::trim).map(str::to_owned));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|name| !name.is_empty() && seen.insert(name.to_lowercase()));
+    names
 }
 
 /// Display label for a track: "NN Title – Artist", falling back to the file name.
@@ -155,6 +191,24 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artist_lists_override_combined_credits_and_remove_duplicates() {
+        use lofty::tag::{ItemValue, Tag, TagItem, TagType};
+        let mut tag = Tag::new(TagType::VorbisComments);
+        tag.insert_text(ItemKey::TrackArtist, "A & B feat. C, D; E".into());
+        tag.insert_text(ItemKey::AlbumArtist, "a".into());
+        assert_eq!(artist_names(&tag), ["A", "B", "C", "D", "E"]);
+        tag.push(TagItem::new(
+            ItemKey::TrackArtists,
+            ItemValue::Text("B & C".into()),
+        ));
+        tag.push(TagItem::new(
+            ItemKey::TrackArtists,
+            ItemValue::Text("A".into()),
+        ));
+        assert_eq!(artist_names(&tag), ["B & C", "A"]);
+    }
 
     #[test]
     fn label_uses_tags_and_falls_back_to_file_name() {

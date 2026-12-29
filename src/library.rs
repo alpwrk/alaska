@@ -11,24 +11,29 @@ struct Library(BTreeMap<String, BTreeMap<Option<String>, Vec<Entry>>>);
 
 impl Library {
     fn add(&mut self, path: PathBuf, meta: &TrackMeta) {
-        let artist = meta.artist.as_deref().unwrap_or("Unknown Artist");
         let name = meta.title.clone().unwrap_or_else(|| {
             path.file_stem()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned()
         });
-        self.0
-            .entry(artist.to_owned())
-            .or_default()
-            .entry(meta.album.clone())
-            .or_default()
-            .push(Entry {
-                path,
-                name,
-                is_dir: false,
-                children: None,
-            });
+        let mut artists: Vec<_> = meta.artists.iter().map(String::as_str).collect();
+        if artists.is_empty() {
+            artists.push(meta.artist.as_deref().unwrap_or("Unknown Artist"));
+        }
+        for artist in artists {
+            self.0
+                .entry(artist.to_owned())
+                .or_default()
+                .entry(meta.album.clone())
+                .or_default()
+                .push(Entry {
+                    path: path.clone(),
+                    name: name.clone(),
+                    is_dir: false,
+                    children: None,
+                });
+        }
     }
 
     fn finish(self) -> Vec<Entry> {
@@ -98,6 +103,31 @@ pub fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_album_is_browsable_under_each_artist() {
+        let mut library = Library::default();
+        library.add(
+            "song.flac".into(),
+            &TrackMeta {
+                artists: vec!["A".into(), "B".into()],
+                artist: Some("A & B".into()),
+                album: Some("Together".into()),
+                ..Default::default()
+            },
+        );
+        let artists = library.finish();
+        assert_eq!(artists.len(), 2);
+        for (artist, name) in artists.iter().zip(["A", "B"]) {
+            assert_eq!(artist.name, name);
+            let album = &artist.children.as_ref().unwrap()[0];
+            assert_eq!(album.name, "Together");
+            assert_eq!(
+                album.children.as_ref().unwrap()[0].path,
+                Path::new("song.flac")
+            );
+        }
+    }
 
     #[test]
     fn groups_and_sorts_each_level() {
